@@ -606,45 +606,85 @@ public class LocalMusicScanRegressionTests
     }
 
     [Theory]
-    [InlineData("周杰伦 - 晴天.dff")]
+    [InlineData("周杰伦 - 晴天.mp3")]
+    [InlineData("周杰伦 - 晴天.wma")]
     [InlineData("周杰伦 - 晴天.ape")]
     [InlineData("周杰伦 - 晴天.dsf")]
-    public void UnsupportedOrBrokenContainerFallsBackToFilename(string name)
+    [InlineData("周杰伦 - 晴天.dff")]
+    public void CorruptAudioOfEverySupportedFormatIsReportedAsRowError(string name)
     {
         using var ws = new TestWorkspace();
-        var path = Path.Combine(ws.Root, name);
-        File.WriteAllText(path, "not a real audio file");
-        var audio = new AudioMetadataReader().Read(path);
-        // Never surfaces a fatal Error for a recognized extension; filename fallback applies.
-        Assert.Null(audio.Error);
-        Assert.Equal("晴天", audio.Title);
-        Assert.Equal("周杰伦", audio.Artist);
+        File.WriteAllText(Path.Combine(ws.Root, name), "not a real audio file");
+        var files = new List<LocalAudioFile>();
+        new LocalAudioScanner().Scan(ws.Root, false, new InlineProgress<LocalAudioFile>(files.Add),
+            new InlineProgress<string>(_ => { }), Token);
+        Assert.False(string.IsNullOrWhiteSpace(Assert.Single(files).Error));
     }
 
-    [Fact]
-    public void DffWithEmbeddedId3v2ReadsTagsViaFallback()
+    [Theory]
+    [InlineData((byte)2)]
+    [InlineData((byte)3)]
+    [InlineData((byte)4)]
+    public void DffReadsId3ChunkAfterAudioDataAndDurationFromProperties(byte id3Version)
     {
         using var ws = new TestWorkspace();
         var path = Path.Combine(ws.Root, "wrong - name.dff");
-        // Minimal ID3v2.3 tag: TIT2=园游会, TPE1=周杰伦, TALB=七里香, prefixed by DSDIFF 'FRM8' marker.
-        var id3 = new byte[]
-        {
-            0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3C,
-            0x54, 0x49, 0x54, 0x32, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x03, 0xE5, 0x9B, 0xAD, 0xE6, 0xB8, 0xB8, 0xE4, 0xBC, 0x9A,
-            0x54, 0x50, 0x45, 0x31, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x03, 0xE5, 0x91, 0xA8, 0xE6, 0x9D, 0xB0, 0xE4, 0xBC, 0xA6,
-            0x54, 0x41, 0x4C, 0x42, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x03, 0xE4, 0xB8, 0x83, 0xE9, 0x87, 0x8C, 0xE9, 0xA6, 0x99
-        };
-        using (var fs = File.Create(path))
-        {
-            fs.Write(Encoding.ASCII.GetBytes("FRM8"));
-            fs.Write(new byte[16]);
-            fs.Write(id3);
-        }
+        var tag = new TagLib.Id3v2.Tag { Version = id3Version, Title = "园游会", Performers = ["周杰伦", "Jay"], Album = "七里香" };
+        // 5 s of stereo DSD64: far beyond the start of the file, where real writers never put the tag.
+        WriteDff(path, dsdBytes: 2822400 * 2 / 8 * 5, id3: tag.Render().Data);
         var audio = new AudioMetadataReader().Read(path);
         Assert.Null(audio.Error);
-        Assert.Equal("园游会", audio.Title);
-        Assert.Equal("周杰伦", audio.Artist);
-        Assert.Equal("七里香", audio.Album);
+        Assert.Equal(("园游会", "周杰伦 / Jay", "七里香", 5000L), (audio.Title, audio.Artist, audio.Album, audio.Duration));
+    }
+
+    [Fact]
+    public void DffWithoutOrWithBrokenId3FallsBackToFilenameButKeepsDuration()
+    {
+        using var ws = new TestWorkspace();
+        var plain = Path.Combine(ws.Root, "周杰伦 - 晴天.dff");
+        WriteDff(plain, dsdBytes: 2822400 * 2 / 8 * 3, id3: null);
+        var broken = Path.Combine(ws.Root, "周杰伦 - 稻香.dff");
+        WriteDff(broken, dsdBytes: 2822400 * 2 / 8 * 3, id3: "ID3garbage"u8.ToArray());
+        foreach (var (path, title) in new[] { (plain, "晴天"), (broken, "稻香") })
+        {
+            var audio = new AudioMetadataReader().Read(path);
+            Assert.Null(audio.Error);
+            Assert.Equal((title, "周杰伦", "", 3000L), (audio.Title, audio.Artist, audio.Album, audio.Duration));
+        }
+    }
+
+    private static void WriteDff(string path, long dsdBytes, byte[]? id3)
+    {
+        static void Chunk(BinaryWriter w, string id, byte[] data)
+        {
+            w.Write(Encoding.ASCII.GetBytes(id));
+            w.Write(System.Buffers.Binary.BinaryPrimitives.ReverseEndianness((long)data.Length));
+            w.Write(data);
+            if (data.Length % 2 == 1) w.Write((byte)0);
+        }
+        static byte[] Be(long value, int bytes) => Enumerable.Range(0, bytes).Select(i => (byte)(value >> (8 * (bytes - 1 - i)))).ToArray();
+        var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, Encoding.ASCII, true))
+        {
+            w.Write("DSD "u8);
+            Chunk(w, "FVER", [1, 5, 0, 0]);
+            var prop = new MemoryStream();
+            using (var p = new BinaryWriter(prop, Encoding.ASCII, true))
+            {
+                p.Write("SND "u8);
+                Chunk(p, "FS  ", Be(2822400, 4));
+                Chunk(p, "CHNL", [.. Be(2, 2), .. "SLFTSRGT"u8]);
+                Chunk(p, "CMPR", [.. "DSD "u8, 14, .. "not compressed"u8]);
+            }
+            Chunk(w, "PROP", prop.ToArray());
+            Chunk(w, "DSD ", new byte[dsdBytes]);
+            if (id3 != null) Chunk(w, "ID3 ", id3);
+        }
+        using var file = File.Create(path);
+        file.Write("FRM8"u8);
+        file.Write(Be(body.Length, 8));
+        body.Position = 0;
+        body.CopyTo(file);
     }
 
     private static void WriteWave(string path)

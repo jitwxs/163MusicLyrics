@@ -1,7 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -18,102 +20,117 @@ public interface IAudioMetadataReader
 /// <summary>Reads tags without modifying the audio. Filename parsing only fills missing tags.</summary>
 public sealed class AudioMetadataReader : IAudioMetadataReader
 {
+    // Cover art can make an ID3 chunk large, but anything beyond this is not a plausible tag.
+    private const long MaxId3ChunkSize = 64L * 1024 * 1024;
+
     public LocalAudioFile Read(string path)
     {
         var (fileTitle, fileArtist) = ParseFileName(path);
-        string? title = null, artist = null, album = null;
-        long duration = 0;
-
-        try
+        string? title, artist, album;
+        long duration;
+        if (string.Equals(System.IO.Path.GetExtension(path), ".dff", StringComparison.OrdinalIgnoreCase))
         {
-            // Formats with native TagLibSharp support (MP3/FLAC/M4A/OGG/WAV/WMA/APE/DSF ...).
+            // TagLibSharp has no DSDIFF support, so DFF goes through the chunk reader below.
+            (var tag, duration) = ReadDff(path);
+            (title, artist, album) = (tag?.Title, JoinPerformers(tag?.Performers), tag?.Album);
+        }
+        else
+        {
+            // Exceptions (corrupt files etc.) propagate so the scanner reports them as row errors.
             using var file = TagLib.File.Create(path);
-            title = file.Tag.Title?.Trim();
-            artist = file.Tag.Performers?.Any(x => !string.IsNullOrWhiteSpace(x)) == true
-                ? string.Join(" / ", file.Tag.Performers.Where(x => !string.IsNullOrWhiteSpace(x))) : null;
-            album = file.Tag.Album?.Trim();
+            (title, artist, album) = (file.Tag.Title, JoinPerformers(file.Tag.Performers), file.Tag.Album);
             duration = (long)file.Properties.Duration.TotalMilliseconds;
         }
-        catch (Exception ex) when (ex is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException)
-        {
-            // TagLibSharp cannot parse this container (e.g. DFF / DSDIFF). Fall back to an
-            // embedded ID3v2 tag if present, otherwise rely on the filename below.
-            ReadEmbeddedId3v2(path, ref title, ref artist, ref album);
-        }
-
         return new LocalAudioFile(path,
-            string.IsNullOrWhiteSpace(title) ? fileTitle : title,
+            string.IsNullOrWhiteSpace(title) ? fileTitle : title.Trim(),
             string.IsNullOrWhiteSpace(artist) ? fileArtist : artist,
-            album ?? "", duration);
+            album?.Trim() ?? "", duration);
     }
+
+    private static string? JoinPerformers(string[]? performers) =>
+        performers?.Any(x => !string.IsNullOrWhiteSpace(x)) == true
+            ? string.Join(" / ", performers.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())) : null;
 
     /// <summary>
-    /// Best-effort scan for an embedded ID3v2 tag (used for DFF/DSDIFF, which TagLibSharp cannot parse).
-    /// Pure byte-level parsing avoids depending on TagLib's container-specific APIs.
+    /// Walks the DSDIFF (DFF) chunks: duration comes from PROP plus the DSD/DST chunk, tags from the
+    /// unofficial but common "ID3 " chunk, which writers place after the audio data near the end of the file.
     /// </summary>
-    private static void ReadEmbeddedId3v2(string path, ref string? title, ref string? artist, ref string? album)
+    private static (TagLib.Id3v2.Tag? Tag, long Duration) ReadDff(string path)
     {
-        try
-        {
-            const int window = 256 * 1024;
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var buffer = new byte[window];
-            var read = fs.Read(buffer, 0, buffer.Length);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Span<byte> header = stackalloc byte[12];
+        if (stream.Read(header[..4]) != 4 || !header[..4].SequenceEqual("FRM8"u8)
+            || stream.Read(header) != 12 || !header[8..].SequenceEqual("DSD "u8))
+            throw new TagLib.CorruptFileException("Not a DSDIFF (DFF) file.");
 
-            for (var i = 0; i + 10 <= read; i++)
+        TagLib.Id3v2.Tag? tag = null;
+        uint sampleRate = 0, channels = 0;
+        long dsdBytes = 0, dstFrames = 0, dstFrameRate = 0;
+        // Iterate to the end of the file rather than the FRM8 size: some taggers append the ID3 chunk after it.
+        while (stream.Position + 12 <= stream.Length)
+        {
+            var start = stream.Position;
+            if (stream.Read(header) != 12) break;
+            var id = Encoding.ASCII.GetString(header[..4]);
+            var size = BinaryPrimitives.ReadInt64BigEndian(header[4..]);
+            var dataStart = start + 12;
+            if (size < 0 || size > stream.Length - dataStart) break;
+            switch (id)
             {
-                if (buffer[i] != (byte)'I' || buffer[i + 1] != (byte)'D' || buffer[i + 2] != (byte)'3') continue;
-                var major = buffer[i + 3];
-                if (major is not (2 or 3 or 4)) continue;
-                // Sync-safe tag size (7 bits per byte).
-                var size = ((buffer[i + 6] & 0x7F) << 21) | ((buffer[i + 7] & 0x7F) << 14)
-                           | ((buffer[i + 8] & 0x7F) << 7) | (buffer[i + 9] & 0x7F);
-                var pos = i + 10;
-                var end = Math.Min(read, pos + size);
-                if (major == 2) { pos += 6; } // v2.2 header has no flags byte after size handling here
-
-                while (pos + 10 <= end)
-                {
-                    var fid = System.Text.Encoding.ASCII.GetString(buffer, pos, 4);
-                    if (fid[0] == 0) break; // padding
-                    var frameSize = major == 2
-                        ? (buffer[pos + 4] << 16) | (buffer[pos + 5] << 8) | buffer[pos + 6]
-                        : (buffer[pos + 4] << 24) | (buffer[pos + 5] << 16) | (buffer[pos + 6] << 8) | buffer[pos + 7];
-                    var dataStart = pos + 10;
-                    if (frameSize <= 0 || dataStart + frameSize > end) break;
-                    var enc = buffer[dataStart];
-                    var text = DecodeId3Text(buffer, dataStart + 1, frameSize - 1, enc);
-                    switch (fid)
-                    {
-                        case "TIT2": case "TT2": title = string.IsNullOrWhiteSpace(title) ? text : title; break;
-                        case "TPE1": case "TP1": artist = string.IsNullOrWhiteSpace(artist) ? text : artist; break;
-                        case "TALB": case "TAL": album = string.IsNullOrWhiteSpace(album) ? text : album; break;
-                    }
-                    pos = dataStart + frameSize;
-                }
-                break;
+                case "PROP":
+                    (sampleRate, channels) = ReadDffProperties(stream, dataStart + size);
+                    break;
+                case "DSD ":
+                    dsdBytes = size;
+                    break;
+                case "DST ":
+                    (dstFrames, dstFrameRate) = ReadDstFrameInfo(stream, dataStart + size);
+                    break;
+                case "ID3 " when tag == null && size <= MaxId3ChunkSize:
+                    var data = new byte[size];
+                    stream.ReadExactly(data);
+                    try { tag = new TagLib.Id3v2.Tag(new TagLib.ByteVector(data)); }
+                    catch (TagLib.CorruptFileException) { } // A broken tag must not hide the filename fallback.
+                    break;
             }
+            // DSDIFF pads odd-sized chunks to an even length.
+            stream.Position = dataStart + size + (size & 1);
         }
-        catch
-        {
-            // Ignore: filename fallback still applies.
-        }
+
+        long duration = 0;
+        if (dsdBytes > 0 && sampleRate > 0 && channels > 0)
+            duration = (long)(dsdBytes * 8 * 1000.0 / ((double)sampleRate * channels));
+        else if (dstFrames > 0 && dstFrameRate > 0)
+            duration = dstFrames * 1000 / dstFrameRate;
+        return (tag, duration);
     }
 
-    private static string DecodeId3Text(byte[] buffer, int offset, int count, byte encoding)
+    private static (uint SampleRate, uint Channels) ReadDffProperties(Stream stream, long end)
     {
-        if (count <= 0) return "";
-        System.Text.Encoding enc = encoding switch
+        Span<byte> buffer = stackalloc byte[12];
+        if (stream.Read(buffer[..4]) != 4 || !buffer[..4].SequenceEqual("SND "u8)) return (0, 0);
+        uint sampleRate = 0, channels = 0;
+        while (stream.Position + 12 <= end && stream.Read(buffer) == 12)
         {
-            0 => System.Text.Encoding.Latin1,
-            1 => System.Text.Encoding.Unicode, // UTF-16 with BOM
-            2 => System.Text.Encoding.BigEndianUnicode,
-            _ => System.Text.Encoding.UTF8,     // 3 = UTF-8
-        };
-        var text = enc.GetString(buffer, offset, count).Trim('\0', ' ', '\r', '\n');
-        // UTF-16 frames start with a BOM; strip it.
-        if (text.Length > 0 && (text[0] == '\uFEFF' || text[0] == '\uFFFE')) text = text[1..];
-        return text.Trim();
+            var size = BinaryPrimitives.ReadInt64BigEndian(buffer[4..]);
+            var next = stream.Position + size + (size & 1);
+            if (size < 0 || next > end) break;
+            if (buffer[..4].SequenceEqual("FS  "u8) && size >= 4 && stream.Read(buffer[..4]) == 4)
+                sampleRate = BinaryPrimitives.ReadUInt32BigEndian(buffer);
+            else if (buffer[..4].SequenceEqual("CHNL"u8) && size >= 2 && stream.Read(buffer[..2]) == 2)
+                channels = BinaryPrimitives.ReadUInt16BigEndian(buffer);
+            stream.Position = next;
+        }
+        return (sampleRate, channels);
+    }
+
+    private static (long Frames, long FrameRate) ReadDstFrameInfo(Stream stream, long end)
+    {
+        // The DST chunk starts with FRTE: frame count (uint32) and frame rate (uint16).
+        Span<byte> buffer = stackalloc byte[18];
+        if (stream.Position + 18 > end || stream.Read(buffer) != 18 || !buffer[..4].SequenceEqual("FRTE"u8))
+            return (0, 0);
+        return (BinaryPrimitives.ReadUInt32BigEndian(buffer[12..]), BinaryPrimitives.ReadUInt16BigEndian(buffer[16..]));
     }
 
     public static (string Title, string Artist) ParseFileName(string path)
