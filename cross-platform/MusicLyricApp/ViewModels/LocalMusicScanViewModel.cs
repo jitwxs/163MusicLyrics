@@ -140,8 +140,12 @@ public partial class LocalMusicScanViewModel : ViewModelBase, IDisposable
     {
         Preview = "";
         OnPropertyChanged(nameof(HasSelection));
-        // List first, then selection: the picker must already hold the new file's candidates when it reads the match.
+        // Empty the picker's selection, swap its list, then show the new file's match. Swapping a list under a
+        // selection makes the picker clear it on its own, and that late clear would hide the match shown next.
+        _switchingCandidates = true;
+        OnPropertyChanged(nameof(SelectedCandidate));
         OnPropertyChanged(nameof(SelectedCandidates));
+        _switchingCandidates = false;
         OnPropertyChanged(nameof(SelectedCandidate));
     }
 
@@ -161,12 +165,15 @@ public partial class LocalMusicScanViewModel : ViewModelBase, IDisposable
     /// </summary>
     public LocalSongCandidate? SelectedCandidate
     {
-        get => SelectedItem?.Candidate;
+        get => _switchingCandidates ? null : SelectedItem?.Candidate;
         set
         {
-            if (value != null && SelectedItem is { } item && item.Candidates.Contains(value)) item.Candidate = value;
+            if (!_switchingCandidates && value != null && SelectedItem is { } item && item.Candidates.Contains(value))
+                item.Candidate = value;
         }
     }
+
+    private bool _switchingCandidates;
     /// <summary>Raised for every status message; the main window shows it as a toast. Args: message, isError.</summary>
     public event Action<string, bool>? TipRaised;
 

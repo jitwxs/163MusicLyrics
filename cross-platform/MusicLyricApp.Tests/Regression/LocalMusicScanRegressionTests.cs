@@ -388,6 +388,15 @@ public class LocalMusicScanRegressionTests
             Assert.Same(second.Candidates[0], second.Candidate);
             Assert.Same(first.Candidates[1], first.Candidate);
             Assert.Equal(LocalScanState.Ready, first.State);
+
+            // With both files matched, each shows its own match again when selected; the list swap used to clear it.
+            foreach (var row in new[] { first, second, first })
+            {
+                Click(row);
+                Assert.Same(row.Candidate, picker.SelectedItem);
+            }
+            Assert.Same(first.Candidates[1], first.Candidate);
+            Assert.Same(second.Candidates[0], second.Candidate);
         }
         finally { window.Close(); }
     }
