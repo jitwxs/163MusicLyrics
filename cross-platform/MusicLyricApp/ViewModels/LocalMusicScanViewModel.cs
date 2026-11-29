@@ -130,10 +130,42 @@ public partial class LocalMusicScanViewModel : ViewModelBase, IDisposable
     partial void OnCompletedChanged(int value) => OnPropertyChanged(nameof(ProgressText));
     partial void OnTotalChanged(int value) => OnPropertyChanged(nameof(ProgressText));
     partial void OnPreviewChanged(string value) => OnPropertyChanged(nameof(HasPreview));
+    partial void OnSelectedItemChanging(LocalScanItemViewModel? oldValue, LocalScanItemViewModel? newValue)
+    {
+        if (oldValue != null) oldValue.PropertyChanged -= OnSelectedItemPropertyChanged;
+        if (newValue != null) newValue.PropertyChanged += OnSelectedItemPropertyChanged;
+    }
+
     partial void OnSelectedItemChanged(LocalScanItemViewModel? value)
     {
         Preview = "";
         OnPropertyChanged(nameof(HasSelection));
+        // List first, then selection: the picker must already hold the new file's candidates when it reads the match.
+        OnPropertyChanged(nameof(SelectedCandidates));
+        OnPropertyChanged(nameof(SelectedCandidate));
+    }
+
+    private void OnSelectedItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LocalScanItemViewModel.Candidate)) OnPropertyChanged(nameof(SelectedCandidate));
+    }
+
+    /// <summary>The candidate picker's list: the selected file's candidates.</summary>
+    public ObservableCollection<LocalSongCandidate>? SelectedCandidates => SelectedItem?.Candidates;
+
+    /// <summary>
+    /// The candidate picker's selection. Bound here rather than to <c>SelectedItem.Candidate</c>: switching files
+    /// swaps the picker's list, and the picker then clears its selection, which went back through the binding to the
+    /// file being left and undid its confirmed match (#351). Only a candidate of the selected file is taken;
+    /// clearing a match is the view model's job, never the picker's.
+    /// </summary>
+    public LocalSongCandidate? SelectedCandidate
+    {
+        get => SelectedItem?.Candidate;
+        set
+        {
+            if (value != null && SelectedItem is { } item && item.Candidates.Contains(value)) item.Candidate = value;
+        }
     }
     /// <summary>Raised for every status message; the main window shows it as a toast. Args: message, isError.</summary>
     public event Action<string, bool>? TipRaised;

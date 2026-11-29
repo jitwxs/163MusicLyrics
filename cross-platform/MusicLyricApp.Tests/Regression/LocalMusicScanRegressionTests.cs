@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -317,6 +318,78 @@ public class LocalMusicScanRegressionTests
         row.Keyword = "corrected title";
         Assert.Null(row.Candidate);
         Assert.Empty(row.Candidates);
+    }
+
+    /// <summary>Issue #351: a confirmed match went back to "needs review" as soon as another file was selected.</summary>
+    [AvaloniaFact]
+    public void ConfirmedMatchSurvivesSelectingAnotherFile()
+    {
+        using var ws = new TestWorkspace();
+        using var vm = new LocalMusicScanViewModel(ws.Settings, _ => new Mock<IMusicApi>().Object);
+        LocalScanItemViewModel Row(string name, params string[] ids)
+        {
+            var row = new LocalScanItemViewModel(Audio(Path.Combine(ws.Root, name)));
+            foreach (var id in ids)
+                row.Candidates.Add(new LocalSongCandidate(SearchSourceEnum.NET_EASE_MUSIC, id, "园游会", "周杰伦", "七里香", 255000, 60, false));
+            row.State = LocalScanState.Review;
+            vm.Items.Add(row);
+            return row;
+        }
+        var first = Row("a.flac", "1", "2");
+        var second = Row("b.flac", "3", "4");
+        var view = new LocalMusicScanView();
+        var window = TestWorkspace.Host(view, vm);
+        try
+        {
+            window.Show();
+            vm.SelectedItem = first;
+            Dispatcher.UIThread.RunJobs();
+            var picker = view.FindControl<TKCode.Arc.Select>("CandidatePicker")!;
+            picker.SelectedItem = first.Candidates[1];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(first.Candidates[1], first.Candidate);
+            vm.ConfirmCandidateCommand.Execute(null);
+            Assert.Equal(LocalScanState.Ready, first.State);
+
+            foreach (var target in new[] { second, first, second, null, first })
+            {
+                vm.SelectedItem = target;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(LocalScanState.Ready, first.State);
+                Assert.Same(first.Candidates[1], first.Candidate);
+                Assert.Null(second.Candidate);
+                Assert.Equal(LocalScanState.Review, second.State);
+                Assert.Same(target?.Candidate, picker.SelectedItem);
+            }
+
+            // Clicking the rows, as the reporter did.
+            var list = view.FindControl<ListBox>("LocalFileList")!;
+            void Click(LocalScanItemViewModel row)
+            {
+                var container = list.ContainerFromItem(row)!;
+                var point = Avalonia.VisualExtensions.TranslatePoint(container, new Avalonia.Point(container.Bounds.Width - 20, 10), window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            foreach (var row in new[] { second, first, second, first })
+            {
+                Click(row);
+                Assert.Same(row, vm.SelectedItem);
+                Assert.Equal(LocalScanState.Ready, first.State);
+                Assert.Same(row.Candidate, picker.SelectedItem);
+            }
+
+            // Picking for the second file still works and leaves the first one alone.
+            vm.SelectedItem = second;
+            Dispatcher.UIThread.RunJobs();
+            picker.SelectedItem = second.Candidates[0];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(second.Candidates[0], second.Candidate);
+            Assert.Same(first.Candidates[1], first.Candidate);
+            Assert.Equal(LocalScanState.Ready, first.State);
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]
