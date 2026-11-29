@@ -55,6 +55,11 @@ public partial class SettingView : UserControl
                 LocalizationService.Format("Settings.DeleteOldLogs.Message", usage.OldFiles,
                     LoggingService.FormatSize(usage.OldBytes)),
                 LocalizationService.Get("Settings.DeleteOldLogs"), isDanger: true);
+            _viewModel.ConfirmClearSearchCacheAsync = usage => DialogHelper.ConfirmOnAsync(this,
+                LocalizationService.Get("Settings.ClearSearchCache.Title"),
+                LocalizationService.Format("Settings.ClearSearchCache.Message", usage.Files,
+                    LoggingService.FormatSize(usage.Bytes)),
+                LocalizationService.Get("Settings.ClearSearchCache"), isDanger: true);
         }
     }
 

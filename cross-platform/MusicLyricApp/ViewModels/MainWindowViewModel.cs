@@ -151,7 +151,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
             if (!wasSettings || SettingViewModel == null)
             {
-                SettingViewModel = new SettingViewModel(SettingBean, _windowProvider, login: Login);
+                SettingViewModel = new SettingViewModel(SettingBean, _windowProvider, login: Login,
+                    onSearchCacheCleared: _downloadManagerViewModel.RemoveAll);
             }
 
             SettingViewModel.CurrentSection = section;

@@ -288,6 +288,14 @@ public partial class SettingParamViewModel : ViewModelBase
         _settingBean.Config.DownloadCoverAndSongLinkOnSave = value;
     }
 
+    // 29. 保存搜索记录（关闭时不读写搜索缓存）
+    [ObservableProperty] private bool _searchCacheEnabled;
+
+    partial void OnSearchCacheEnabledChanged(bool value)
+    {
+        _settingBean.Config.SearchCacheEnabled = value;
+    }
+
     // 25. 搜索缓存目录
     [ObservableProperty] private string _searchCacheFolderPath = string.Empty;
 
@@ -397,6 +405,7 @@ public partial class SettingParamViewModel : ViewModelBase
         LrcMergeSeparator = _settingBean.Param.LrcMergeSeparator;
         SaveFolderPath = _settingBean.Config.LastSaveFolderPath;
         DownloadCoverAndSongLinkOnSave = _settingBean.Config.DownloadCoverAndSongLinkOnSave;
+        SearchCacheEnabled = _settingBean.Config.SearchCacheEnabled;
         SearchCacheFolderPath = _settingBean.Config.SearchCacheFolderPath;
         SearchCacheMaxSizeMb.Load(_settingBean.Config.SearchCacheMaxSizeMb <= 0 ? 128 : _settingBean.Config.SearchCacheMaxSizeMb);
         SearchCacheStartupLoadLimit.Load(_settingBean.Config.SearchCacheStartupLoadLimit);

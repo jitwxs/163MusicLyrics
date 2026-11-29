@@ -134,6 +134,11 @@ public class ConfigBean
     public bool DownloadCoverAndSongLinkOnSave = false;
 
     /// <summary>
+    /// 是否保存搜索记录：开启时搜索结果缓存到本地并在启动时恢复到下载管理；关闭时不读写缓存（#347）
+    /// </summary>
+    public bool SearchCacheEnabled = true;
+
+    /// <summary>
     /// 本地搜索缓存目录
     /// </summary>
     public string SearchCacheFolderPath = "";

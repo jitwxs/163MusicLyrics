@@ -401,8 +401,16 @@
                     </arc:SettingsGroup>
 
                     <arc:SettingsGroup Header="{loc:Loc Key=UI.Extra19}">
-                        <arc:SettingsRow Header="{loc:Loc Key=UI.Extra20}" Classes="path" ContentAlignment="Stretch">
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{arc:ArcDesignTokenResource Space2}">
+                        <arc:SettingsRow Header="{loc:Loc Key=Settings.SearchCacheEnabled}"
+                                         Description="{loc:Loc Key=Settings.SearchCacheEnabledHint}">
+                            <arc:Switch Name="SearchCacheEnabledSwitch"
+                                        AutomationProperties.Name="{loc:Loc Key=Settings.SearchCacheEnabled}"
+                                        IsChecked="{Binding SettingParamViewModel.SearchCacheEnabled, Mode=TwoWay}" />
+                        </arc:SettingsRow>
+                        <arc:SettingsRow Name="SearchCacheFolderRow" Header="{loc:Loc Key=UI.Extra20}"
+                                         Description="{Binding SearchCacheUsageText}"
+                                         Classes="path" ContentAlignment="Stretch">
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{arc:ArcDesignTokenResource Space2}">
                                 <arc:Input Width="NaN"
                                            Label="{loc:Loc Key=UI.Extra20}"
                                            Text="{Binding SettingParamViewModel.SearchCacheFolderPath, Mode=TwoWay}" />
@@ -412,16 +420,22 @@
                                 <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
                                             Content="{loc:Loc Key=Settings.OpenFolder}"
                                             Command="{Binding OpenSearchCachePathCommand}" />
+                                <arc:Button Name="ClearSearchCacheButton" Grid.Column="3" Variant="Ghost" Size="Small"
+                                            Content="{loc:Loc Key=Settings.ClearSearchCache}"
+                                            Command="{Binding ClearSearchCacheCommand}" />
                             </Grid>
                         </arc:SettingsRow>
-                        <arc:SettingsRow Header="{loc:Loc Key=UI.Extra23}">
+                        <!-- Size and startup restore only matter while search history is kept. -->
+                        <arc:SettingsRow Header="{loc:Loc Key=UI.Extra23}"
+                                         IsEnabled="{Binding SettingParamViewModel.SearchCacheEnabled}">
                             <arc:Input Name="CacheSizeInput"
                                        Label="{loc:Loc Key=UI.Extra23}"
                                        ErrorMessage="{Binding SettingParamViewModel.SearchCacheMaxSizeMb.Error}"
                                        Text="{Binding SettingParamViewModel.SearchCacheMaxSizeMb.Text, Mode=TwoWay}" />
                         </arc:SettingsRow>
                         <arc:SettingsRow Header="{loc:Loc Key=Settings.StartupLoadLimit}"
-                                         Description="{loc:Loc Key=Settings.StartupLoadLimitHint}">
+                                         Description="{loc:Loc Key=Settings.StartupLoadLimitHint}"
+                                         IsEnabled="{Binding SettingParamViewModel.SearchCacheEnabled}">
                             <arc:Input Name="StartupLoadLimitInput"
                                        Label="{loc:Loc Key=Settings.StartupLoadLimit}"
                                        ErrorMessage="{Binding SettingParamViewModel.SearchCacheStartupLoadLimit.Error}"
