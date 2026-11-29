@@ -5,7 +5,7 @@ using MusicLyricApp.Core.Service;
 using MusicLyricApp.Models;
 using NLog;
 using TKCode.Arc;
-using TKCode.Arc.Fonts;
+using MusicLyricApp.Core;
 
 namespace MusicLyricApp;
 
@@ -15,7 +15,7 @@ sealed class Program
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
         try
         {
@@ -24,11 +24,16 @@ sealed class Program
                 Constants.GetLogFolderPath(), settings.Config.EnableFileLogging);
             LogManager.GetCurrentClassLogger().Info("Application starting...");
             
-            BuildAvaloniaApp(settings.Config.ThemeMode).StartWithClassicDesktopLifetime(args);
+            return BuildAvaloniaApp(settings.Config.ThemeMode).StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
         {
             LogManager.GetCurrentClassLogger().Error(ex, "App will be crash, message: {ErrorMsg}", ex.Message);
+            // A start-up crash used to end with exit code 0 and nothing on the terminal (#346): say what happened
+            // and where the log is, and fail.
+            Console.Error.WriteLine($"MusicLyricApp failed to start: {ex}");
+            Console.Error.WriteLine($"Log folder: {Constants.GetLogFolderPath()}");
+            return 1;
         }
         finally
         {
@@ -42,8 +47,7 @@ sealed class Program
     public static AppBuilder BuildAvaloniaApp(ThemeModeEnum themeMode)
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
-            .WithArcFonts()
+            .WithAppFonts()
             .UseArc(arc => arc
                 .UseArcControls()
                 .UseArcBlocks()
