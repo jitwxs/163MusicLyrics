@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:views="using:MusicLyricApp.Views"
              xmlns:vm="using:MusicLyricApp.ViewModels"
              xmlns:loc="using:MusicLyricApp.Core.Localization"
              mc:Ignorable="d"
@@ -160,7 +161,7 @@
             </Panel>
         </Grid>
 
-        <StackPanel Grid.Row="3" Spacing="8">
+        <StackPanel Grid.Row="3" Spacing="8" views:ToastInset.Avoid="True">
             <StackPanel Spacing="4" IsVisible="{Binding HasIssues}">
                 <TextBlock Text="{loc:Loc Key=LocalScan.Issues}" FontWeight="SemiBold" />
                 <arc:ScrollArea MaxHeight="60"><TextBlock Classes="secondary" Text="{Binding IssuesText}" TextWrapping="Wrap" /></arc:ScrollArea>

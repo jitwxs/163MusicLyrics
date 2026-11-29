@@ -184,6 +184,7 @@
   "Dialog.ReleaseNotes.Title": "更新说明",
   "Dialog.Notice.Title": "提示",
   "Status.Main.DetailsFromCache": "已从下载管理缓存加载歌曲详情。",
+  "Status.Notifications": "通知",
   "Status.Main.CacheHit": "命中本地缓存",
   "Status.Main.DownloadOpened": "已打开下载管理。",
   "Status.Main.BlurSuccess": "模糊搜索成功，共 {0} 组结果。",

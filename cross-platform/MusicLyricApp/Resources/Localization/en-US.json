@@ -184,6 +184,7 @@
   "Dialog.ReleaseNotes.Title": "Release Notes",
   "Dialog.Notice.Title": "Notice",
   "Status.Main.DetailsFromCache": "Loaded song details from the download manager cache.",
+  "Status.Notifications": "Notifications",
   "Status.Main.CacheHit": "Loaded from local cache",
   "Status.Main.DownloadOpened": "Opened the download manager.",
   "Status.Main.BlurSuccess": "Fuzzy search found {0} result groups.",

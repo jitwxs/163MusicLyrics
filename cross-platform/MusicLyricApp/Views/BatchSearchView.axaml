@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:views="using:MusicLyricApp.Views"
              xmlns:vm="using:MusicLyricApp.ViewModels"
              xmlns:loc="using:MusicLyricApp.Core.Localization"
              mc:Ignorable="d"
@@ -132,6 +133,7 @@
 
         <!-- Bulk actions on the selected rows; saving is the page's single primary action. -->
         <StackPanel Grid.Row="4"
+                    views:ToastInset.Avoid="True"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Spacing="{arc:ArcDesignTokenResource Space3}"

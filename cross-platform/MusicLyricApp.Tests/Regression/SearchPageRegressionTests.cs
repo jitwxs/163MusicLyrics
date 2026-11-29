@@ -1,4 +1,5 @@
-﻿using Avalonia.Controls;
+﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -313,5 +314,40 @@ public class SearchPageRegressionTests
         var stack = Assert.IsType<ToastStack>(ToastHost.GetStack(scope.Window));
         Assert.True(stack.Count > 0);
         Assert.Equal(LocalizationService.Get("Status.Main.DownloadOpened"), scope.Vm.TipNormalMessage);
+    }
+
+    /// <summary>Issue #348: toasts covered the save button at the bottom right of the page.</summary>
+    [AvaloniaFact]
+    public void ToastsStayAboveTheVisiblePageActionBar()
+    {
+        using var scope = new Scope();
+        scope.Vm.ExecuteCloseBlurResultsCommand.Execute(null);
+        var stack = scope.Window.FindControl<ToastStack>("Toasts")!;
+        Assert.Same(stack, ToastHost.GetStack(scope.Window));
+        Toast.Show(scope.Window, "命中本地缓存");
+        // An empty download manager has no action bar, so the stack keeps its usual place.
+        scope.Vm.CurrentPageKey = MainWindowViewModel.PageBatch;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, stack.Margin.Bottom);
+        scope.Vm.BatchSearchViewModel.Items.Add(new BatchSearchItemViewModel { SongId = "186008", SongName = "园游会" });
+        Dispatcher.UIThread.RunJobs();
+
+        foreach (var page in new[] { MainWindowViewModel.PageSearch, MainWindowViewModel.PageBatch,
+                     MainWindowViewModel.PageConvert, MainWindowViewModel.PageLocal })
+        {
+            scope.Vm.CurrentPageKey = page;
+            Dispatcher.UIThread.RunJobs();
+            var bar = Assert.Single(scope.Window.GetVisualDescendants().OfType<Control>(),
+                x => ToastInset.GetAvoid(x) && x.IsEffectivelyVisible);
+            var barTop = bar.TranslatePoint(default, scope.Window)!.Value.Y;
+            var list = Assert.Single(stack.GetVisualDescendants().OfType<Control>(), x => x.Name == "PART_List");
+            var toastBottom = list.TranslatePoint(new Point(0, list.Bounds.Height), scope.Window)!.Value.Y;
+            Assert.True(list.Bounds.Height > 0, page);
+            Assert.True(toastBottom <= barTop, $"{page}: toast bottom {toastBottom} overlaps action bar top {barTop}");
+        }
+
+        scope.Vm.CurrentPageKey = "settings/lyrics";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, stack.Margin.Bottom);
     }
 }

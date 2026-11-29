@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:views="using:MusicLyricApp.Views"
              xmlns:vm="using:MusicLyricApp.ViewModels"
              xmlns:loc="using:MusicLyricApp.Core.Localization"
              mc:Ignorable="d"
@@ -95,7 +96,7 @@
         </arc:ResizablePanels>
 
         <!-- Conversion status; failures stay visible as an alert until the input changes. -->
-        <Panel Grid.Row="3">
+        <Panel Grid.Row="3" views:ToastInset.Avoid="True">
             <TextBlock Name="TipText"
                        IsVisible="{Binding !IsTipError}"
                        Text="{Binding TipMessage}"

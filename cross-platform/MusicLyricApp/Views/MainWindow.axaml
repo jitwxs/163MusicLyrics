@@ -71,7 +71,7 @@
         </arc:Sidebar>
 
         <!-- Pages stay alive while hidden so typed input and scroll positions survive navigation. -->
-        <Panel>
+        <Panel Name="PageHost">
             <views:SearchView Name="SearchPage" IsVisible="{Binding IsSearchPage}" />
             <views:BatchSearchView Name="BatchPage"
                                    DataContext="{Binding BatchSearchViewModel}"
@@ -85,6 +85,8 @@
             <views:SettingView Name="SettingsPage"
                                DataContext="{Binding SettingViewModel}"
                                IsVisible="{Binding $parent[views:MainWindow].((vm:MainWindowViewModel)DataContext).IsSettingsPage}" />
+            <!-- Toasts live over the pages, lifted above the visible page's action bar (ToastInset). -->
+            <arc:ToastStack Name="Toasts" IsContained="True" Label="{loc:Loc Key=Status.Notifications}" />
         </Panel>
     </DockPanel>
 </arc:ArcWindow>

@@ -184,6 +184,7 @@
   "Dialog.ReleaseNotes.Title": "更新說明",
   "Dialog.Notice.Title": "提示",
   "Status.Main.DetailsFromCache": "已從下載管理快取載入歌曲詳情。",
+  "Status.Notifications": "通知",
   "Status.Main.CacheHit": "命中本地快取",
   "Status.Main.DownloadOpened": "已開啟下載管理。",
   "Status.Main.BlurSuccess": "模糊搜尋成功，共 {0} 組結果。",
