@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:views="using:MusicLyricApp.Views"
              xmlns:vm="using:MusicLyricApp.ViewModels"
              xmlns:loc="using:MusicLyricApp.Core.Localization"
              mc:Ignorable="d"
@@ -12,6 +13,8 @@
 
     <UserControl.Resources>
         <ControlTheme x:Key="LocalFileRow" TargetType="ListBoxItem">
+            <!-- Transparent, not null: a null background is not hit-tested, so only the text of a row took clicks. -->
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <ControlTemplate>
@@ -136,8 +139,8 @@
                                    Text="{Binding SelectedItem.Keyword, FallbackValue=''}" Placeholder="{loc:Loc Key=LocalScan.Keyword}" IsEnabled="{Binding IsIdle}" />
                         <arc:Button Grid.Column="1" Content="{loc:Loc Key=LocalScan.SearchAgain}" Command="{Binding SearchAgainCommand}" IsEnabled="{Binding IsIdle}" Variant="Secondary" />
                     </Grid>
-                    <arc:Select Grid.Row="2" Name="CandidatePicker" ItemsSource="{Binding SelectedItem.Candidates, FallbackValue={x:Null}}"
-                                SelectedItem="{Binding SelectedItem.Candidate, FallbackValue={x:Null}}" IsEnabled="{Binding IsIdle}"
+                    <arc:Select Grid.Row="2" Name="CandidatePicker" ItemsSource="{Binding SelectedCandidates}"
+                                SelectedItem="{Binding SelectedCandidate}" IsEnabled="{Binding IsIdle}"
                                 HorizontalAlignment="Stretch" Placeholder="{loc:Loc Key=LocalScan.ChooseCandidate}" />
                     <WrapPanel Grid.Row="3" ItemSpacing="8" LineSpacing="8" IsEnabled="{Binding IsIdle}">
                         <arc:Button Content="{loc:Loc Key=LocalScan.Confirm}" Command="{Binding ConfirmCandidateCommand}" Variant="Secondary" />
@@ -160,7 +163,7 @@
             </Panel>
         </Grid>
 
-        <StackPanel Grid.Row="3" Spacing="8">
+        <StackPanel Grid.Row="3" Spacing="8" views:ToastInset.Avoid="True">
             <StackPanel Spacing="4" IsVisible="{Binding HasIssues}">
                 <TextBlock Text="{loc:Loc Key=LocalScan.Issues}" FontWeight="SemiBold" />
                 <arc:ScrollArea MaxHeight="60"><TextBlock Classes="secondary" Text="{Binding IssuesText}" TextWrapping="Wrap" /></arc:ScrollArea>

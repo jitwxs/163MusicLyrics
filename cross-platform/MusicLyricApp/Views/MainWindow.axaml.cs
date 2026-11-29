@@ -40,6 +40,7 @@ public partial class MainWindow : ArcWindow, IWindowProvider
 
         NavSidebar.ItemInvoked += OnSidebarItemInvoked;
         TitleBarDrag.Attach(this);
+        ToastInset.Attach(PageHost, Toasts);
         SelectLocalization.Attach(this);
         BindGlobalShortcuts(viewModel);
     }

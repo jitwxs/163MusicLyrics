@@ -130,11 +130,50 @@ public partial class LocalMusicScanViewModel : ViewModelBase, IDisposable
     partial void OnCompletedChanged(int value) => OnPropertyChanged(nameof(ProgressText));
     partial void OnTotalChanged(int value) => OnPropertyChanged(nameof(ProgressText));
     partial void OnPreviewChanged(string value) => OnPropertyChanged(nameof(HasPreview));
+    partial void OnSelectedItemChanging(LocalScanItemViewModel? oldValue, LocalScanItemViewModel? newValue)
+    {
+        if (oldValue != null) oldValue.PropertyChanged -= OnSelectedItemPropertyChanged;
+        if (newValue != null) newValue.PropertyChanged += OnSelectedItemPropertyChanged;
+    }
+
     partial void OnSelectedItemChanged(LocalScanItemViewModel? value)
     {
         Preview = "";
         OnPropertyChanged(nameof(HasSelection));
+        // Empty the picker's selection, swap its list, then show the new file's match. Swapping a list under a
+        // selection makes the picker clear it on its own, and that late clear would hide the match shown next.
+        _switchingCandidates = true;
+        OnPropertyChanged(nameof(SelectedCandidate));
+        OnPropertyChanged(nameof(SelectedCandidates));
+        _switchingCandidates = false;
+        OnPropertyChanged(nameof(SelectedCandidate));
     }
+
+    private void OnSelectedItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LocalScanItemViewModel.Candidate)) OnPropertyChanged(nameof(SelectedCandidate));
+    }
+
+    /// <summary>The candidate picker's list: the selected file's candidates.</summary>
+    public ObservableCollection<LocalSongCandidate>? SelectedCandidates => SelectedItem?.Candidates;
+
+    /// <summary>
+    /// The candidate picker's selection. Bound here rather than to <c>SelectedItem.Candidate</c>: switching files
+    /// swaps the picker's list, and the picker then clears its selection, which went back through the binding to the
+    /// file being left and undid its confirmed match (#351). Only a candidate of the selected file is taken;
+    /// clearing a match is the view model's job, never the picker's.
+    /// </summary>
+    public LocalSongCandidate? SelectedCandidate
+    {
+        get => _switchingCandidates ? null : SelectedItem?.Candidate;
+        set
+        {
+            if (!_switchingCandidates && value != null && SelectedItem is { } item && item.Candidates.Contains(value))
+                item.Candidate = value;
+        }
+    }
+
+    private bool _switchingCandidates;
     /// <summary>Raised for every status message; the main window shows it as a toast. Args: message, isError.</summary>
     public event Action<string, bool>? TipRaised;
 

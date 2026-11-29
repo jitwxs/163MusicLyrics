@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Moq;
@@ -7,6 +8,7 @@ using MusicLyricApp.Core.Utils;
 using MusicLyricApp.Models;
 using MusicLyricApp.ViewModels;
 using MusicLyricApp.Views;
+using TKCode.Arc;
 
 namespace MusicLyricAppTest.Regression;
 
@@ -192,5 +194,136 @@ public class DownloadManagerCacheRegressionTests
         Assert.Equal(["NET_EASE_MUSIC_7.json"], Directory.GetFiles(folder).Select(Path.GetFileName));
         Assert.True(LocalSongCacheService.TryLoadSongLink(ws.Settings, SearchSourceEnum.NET_EASE_MUSIC, "7", out var kept));
         Assert.Equal("http://link/7", kept);
+    }
+
+    // Issue #347: the cache is the download manager's history, so people need a way to stop keeping it and to erase it.
+
+    [Fact]
+    public void SearchHistoryIsKeptByDefaultAndForOldConfigs()
+    {
+        Assert.True(new ConfigBean().SearchCacheEnabled);
+        Assert.True("{\"Config\":{\"SearchCacheMaxSizeMb\":64}}".ToEntity<SettingBean>()!.Config.SearchCacheEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task TurningSearchHistoryOffStopsReadingAndWritingTheCache()
+    {
+        using var ws = new TestWorkspace();
+        Cache(ws, "1");
+        LocalSongCacheService.UpdateSongLink(ws.Settings, SearchSourceEnum.NET_EASE_MUSIC, "1", "http://link/1");
+        var folder = ws.Settings.Config.SearchCacheFolderPath;
+        var before = File.ReadAllText(Path.Combine(folder, "NET_EASE_MUSIC_1.json"));
+
+        var param = new SettingParamViewModel();
+        param.Bind(ws.Settings);
+        Assert.True(param.SearchCacheEnabled);
+        param.SearchCacheEnabled = false;
+        Assert.False(ws.Settings.Config.SearchCacheEnabled);
+
+        Cache(ws, "2");
+        LocalSongCacheService.UpdateSongLink(ws.Settings, SearchSourceEnum.NET_EASE_MUSIC, "1", "http://link/changed");
+        Assert.Equal(["NET_EASE_MUSIC_1.json"], Directory.GetFiles(folder).Select(Path.GetFileName));
+        Assert.Equal(before, File.ReadAllText(Path.Combine(folder, "NET_EASE_MUSIC_1.json")));
+        Assert.False(LocalSongCacheService.TryLoadSaveVo(ws.Settings, SearchSourceEnum.NET_EASE_MUSIC, "1", out _));
+        Assert.False(LocalSongCacheService.TryLoadSongLink(ws.Settings, SearchSourceEnum.NET_EASE_MUSIC, "1", out _));
+
+        // Nothing is restored at startup, but this session's searches still reach the download manager.
+        var vm = NewVm(ws);
+        await vm.LoadFromLocalCacheAsync();
+        Assert.Empty(vm.Items);
+        vm.AddSearchResults(new() { ["3"] = new(TestWorkspace.Song("3")) }, [TestWorkspace.Input("3")]);
+        Assert.Equal("3", Assert.Single(vm.Items).SongId);
+        Assert.False(File.Exists(Path.Combine(folder, "NET_EASE_MUSIC_3.json")));
+
+        // Turning it back on brings back what was cached before, since turning it off erases nothing.
+        param.SearchCacheEnabled = true;
+        var next = NewVm(ws);
+        await next.LoadFromLocalCacheAsync();
+        Assert.Equal("1", Assert.Single(next.Items).SongId);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClearingTheCacheAsksFirstThenDeletesOnlyCacheFilesAndEmptiesTheDownloadManager(bool historyOn)
+    {
+        using var ws = new TestWorkspace();
+        Cache(ws, "1");
+        Cache(ws, "2", SearchSourceEnum.QQ_MUSIC);
+        var folder = ws.Settings.Config.SearchCacheFolderPath;
+        File.Copy(Path.Combine(folder, "NET_EASE_MUSIC_1.json"), Path.Combine(folder, "网易云_9.json"));
+        // The folder can be one the user picked; files that are not cache entries stay.
+        File.WriteAllText(Path.Combine(folder, "notes.json"), "{}");
+        File.WriteAllText(Path.Combine(folder, "readme.txt"), "keep");
+
+        var batch = NewVm(ws);
+        await batch.LoadFromLocalCacheAsync();
+        Assert.Equal(2, batch.Items.Count);
+        ws.Settings.Config.SearchCacheEnabled = historyOn;
+
+        var vm = new SettingViewModel(ws.Settings, onSearchCacheCleared: batch.RemoveAll);
+        var usage = vm.SearchCacheUsage;
+        Assert.Equal(3, usage.Files);
+        Assert.Equal(LocalizationService.Format("Settings.SearchCacheUsage", 3, LoggingService.FormatSize(usage.Bytes)),
+            vm.SearchCacheUsageText);
+        Assert.True(vm.ClearSearchCacheCommand.CanExecute(null));
+
+        SearchCacheUsage asked = default;
+        vm.ConfirmClearSearchCacheAsync = u => { asked = u; return Task.FromResult(false); };
+        await vm.ClearSearchCacheCommand.ExecuteAsync(null);
+        Assert.Equal(usage, asked);
+        Assert.Equal(5, Directory.GetFiles(folder).Length);
+        Assert.Equal(2, batch.Items.Count);
+
+        vm.ConfirmClearSearchCacheAsync = _ => Task.FromResult(true);
+        await vm.ClearSearchCacheCommand.ExecuteAsync(null);
+        Assert.Equal(["notes.json", "readme.txt"], Directory.GetFiles(folder).Select(Path.GetFileName).Order());
+        Assert.Empty(batch.Items);
+        Assert.Empty(batch.VisibleItems);
+        Assert.Equal(0, batch.TotalSongsCount);
+        Assert.Equal(LocalizationService.Format("Status.Settings.SearchCacheCleared", 3, LoggingService.FormatSize(usage.Bytes)),
+            vm.SettingTips);
+        Assert.Equal(LocalizationService.Get("Settings.SearchCacheUsage.None"), vm.SearchCacheUsageText);
+        Assert.False(vm.ClearSearchCacheCommand.CanExecute(null));
+
+        ws.Settings.Config.SearchCacheEnabled = true;
+        var next = NewVm(ws);
+        await next.LoadFromLocalCacheAsync();
+        Assert.Empty(next.Items);
+    }
+
+    [AvaloniaFact]
+    public void CacheSettingsThatNeedHistoryAreDisabledWhileItIsOff()
+    {
+        using var ws = new TestWorkspace();
+        var vm = new SettingViewModel(ws.Settings, ws.Window.Object) { CurrentSection = SettingViewModel.SectionDownload };
+        var view = new SettingView();
+        var window = TestWorkspace.Host(view, vm);
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var toggle = Assert.IsType<Switch>(view.FindControl<Switch>("SearchCacheEnabledSwitch"));
+            var limit = Assert.IsType<Input>(view.FindControl<Input>("StartupLoadLimitInput"));
+            var size = Assert.IsType<Input>(view.FindControl<Input>("CacheSizeInput"));
+            var clear = Assert.IsType<TKCode.Arc.Button>(view.FindControl<TKCode.Arc.Button>("ClearSearchCacheButton"));
+            Assert.True(toggle.IsEffectivelyVisible);
+            Assert.True(limit.IsEffectivelyEnabled && size.IsEffectivelyEnabled);
+
+            toggle.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(ws.Settings.Config.SearchCacheEnabled);
+            Assert.False(limit.IsEffectivelyEnabled);
+            Assert.False(size.IsEffectivelyEnabled);
+            // Clearing what was kept before stays possible with history off.
+            Cache(ws, "1");
+            ws.Settings.Config.SearchCacheEnabled = true;
+            Cache(ws, "2");
+            ws.Settings.Config.SearchCacheEnabled = false;
+            vm.RefreshSearchCacheUsage();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(clear.IsEffectivelyEnabled);
+        }
+        finally { window.Close(); }
     }
 }

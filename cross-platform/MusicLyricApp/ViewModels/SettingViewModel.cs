@@ -104,6 +104,26 @@ public partial class SettingViewModel : ViewModelBase
 
     private bool CanDeleteOldLogs => LogUsage.OldFiles > 0;
 
+    /// <summary>Asks before the search cache is cleared, given what would go; set by the view, left unset in tests.</summary>
+    public Func<SearchCacheUsage, Task<bool>>? ConfirmClearSearchCacheAsync { get; set; }
+
+    /// <summary>What the search cache folder holds, read when the page opens, the folder changes or it is cleared.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SearchCacheUsageText))]
+    [NotifyCanExecuteChangedFor(nameof(ClearSearchCacheCommand))]
+    private SearchCacheUsage _searchCacheUsage;
+
+    /// <summary>"共 12 首歌曲，占用 340 KB", or a note that there are none.</summary>
+    public string SearchCacheUsageText => SearchCacheUsage.Files == 0
+        ? LocalizationService.Get("Settings.SearchCacheUsage.None")
+        : LocalizationService.Format("Settings.SearchCacheUsage", SearchCacheUsage.Files,
+            LoggingService.FormatSize(SearchCacheUsage.Bytes));
+
+    private bool CanClearSearchCache => SearchCacheUsage.Files > 0;
+
+    /// <summary>Called after the cache is cleared, so the download manager drops the songs it restored from it.</summary>
+    private readonly Action? _onSearchCacheCleared;
+
     public SettingParamViewModel SettingParamViewModel { get; } = new();
 
     private readonly SettingBean _settingBean;
@@ -120,17 +140,27 @@ public partial class SettingViewModel : ViewModelBase
 
     public SettingViewModel(SettingBean settingBean, IWindowProvider? windowProvider = null,
         Action<string>? openDirectory = null, LoginStatusViewModel? login = null, string? logFolderPath = null,
-        Action<string>? openLink = null)
+        Action<string>? openLink = null, Action? onSearchCacheCleared = null)
     {
+        _onSearchCacheCleared = onSearchCacheCleared;
         _openLink = openLink ?? ShellLauncher.Open;
         _settingBean = settingBean;
         LogFolderPath = logFolderPath ?? Constants.GetLogFolderPath();
         RefreshLogUsage();
-        LocalizationService.Observe(this, static vm => vm.OnPropertyChanged(nameof(LogUsageText)));
+        LocalizationService.Observe(this, static vm =>
+        {
+            vm.OnPropertyChanged(nameof(LogUsageText));
+            vm.OnPropertyChanged(nameof(SearchCacheUsageText));
+        });
         _windowProvider = windowProvider;
         _openDirectory = openDirectory ?? ShellLauncher.Open;
         LocalSongCacheService.EnsureConfigDefaults(_settingBean);
         SettingParamViewModel.Bind(_settingBean);
+        RefreshSearchCacheUsage();
+        SettingParamViewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingParamViewModel.SearchCacheFolderPath)) RefreshSearchCacheUsage();
+        };
 
         // Subscribed after Bind, so loading the saved cookies does not count as an edit.
         Login = login;
@@ -290,6 +320,33 @@ public partial class SettingViewModel : ViewModelBase
         SettingTips = files > 0
             ? LocalizationService.Format("Status.Settings.OldLogsDeleted", files, LoggingService.FormatSize(bytes))
             : LocalizationService.Get("Status.Settings.NoOldLogs");
+    }
+
+    public void RefreshSearchCacheUsage() => SearchCacheUsage = LocalSongCacheService.GetUsage(_settingBean);
+
+    /// <summary>
+    /// Deletes every cached song and empties the download manager, which is the history those files feed (#347).
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanClearSearchCache))]
+    private async Task ClearSearchCacheAsync()
+    {
+        RefreshSearchCacheUsage();
+        if (SearchCacheUsage.Files == 0)
+        {
+            SettingTips = LocalizationService.Get("Status.Settings.NoSearchCache");
+            return;
+        }
+
+        if (ConfirmClearSearchCacheAsync != null && !await ConfirmClearSearchCacheAsync(SearchCacheUsage))
+        {
+            return;
+        }
+
+        var deleted = await Task.Run(() => LocalSongCacheService.Clear(_settingBean));
+        _onSearchCacheCleared?.Invoke();
+        RefreshSearchCacheUsage();
+        SettingTips = LocalizationService.Format("Status.Settings.SearchCacheCleared", deleted.Files,
+            LoggingService.FormatSize(deleted.Bytes));
     }
 
     [RelayCommand]

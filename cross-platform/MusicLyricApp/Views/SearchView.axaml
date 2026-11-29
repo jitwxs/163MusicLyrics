@@ -402,7 +402,8 @@
         </Grid>
 
         <!-- Output: how the lyrics are written, where, and the one primary action of the page. -->
-        <Border Grid.Row="2" Classes="pane" Padding="16,12" IsVisible="{Binding !IsShowingBlurResults}">
+        <Border Grid.Row="2" Classes="pane" Padding="16,12" IsVisible="{Binding !IsShowingBlurResults}"
+                views:ToastInset.Avoid="True">
             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="{arc:ArcDesignTokenResource Space3}">
                 <arc:Select Name="LrcTypeSelect"
                             IsEnabled="{Binding !SearchResultViewModel.IsEdited}"

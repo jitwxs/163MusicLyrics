@@ -8,9 +8,18 @@ using NLog;
 
 namespace MusicLyricApp.Core.Service;
 
+/// <summary>What the search cache folder holds: cached song files and their total size.</summary>
+public readonly record struct SearchCacheUsage(int Files, long Bytes);
+
+/// <summary>
+/// The search cache, one JSON file per song. It doubles as the download manager's history, so when
+/// <see cref="ConfigBean.SearchCacheEnabled"/> is off nothing is read from or written to it.
+/// </summary>
 public static class LocalSongCacheService
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
+    private static bool IsEnabled(SettingBean settingBean) => settingBean.Config.SearchCacheEnabled;
 
     public static void EnsureConfigDefaults(SettingBean settingBean)
     {
@@ -28,6 +37,7 @@ public static class LocalSongCacheService
     public static bool TryLoadSaveVo(SettingBean settingBean, SearchSourceEnum source, string songId, out SaveVo saveVo)
     {
         saveVo = null!;
+        if (!IsEnabled(settingBean)) return false;
         try
         {
             var path = FindCacheFile(settingBean, source, songId);
@@ -65,6 +75,7 @@ public static class LocalSongCacheService
     public static List<CachedSong> LoadRecent(SettingBean settingBean, int limit)
     {
         var songs = new Dictionary<(SearchSourceEnum, string), CachedSong>();
+        if (!IsEnabled(settingBean)) return [];
         try
         {
             EnsureConfigDefaults(settingBean);
@@ -114,6 +125,7 @@ public static class LocalSongCacheService
     public static bool TryLoadSongLink(SettingBean settingBean, SearchSourceEnum source, string songId, out string link)
     {
         link = string.Empty;
+        if (!IsEnabled(settingBean)) return false;
         try
         {
             var path = FindCacheFile(settingBean, source, songId);
@@ -141,6 +153,7 @@ public static class LocalSongCacheService
 
     public static void SaveCache(SettingBean settingBean, SearchSourceEnum source, string songId, SaveVo saveVo, string? songLink = null)
     {
+        if (!IsEnabled(settingBean)) return;
         try
         {
             var folder = EnsureCacheFolder(settingBean);
@@ -177,6 +190,7 @@ public static class LocalSongCacheService
 
     public static void UpdateSongLink(SettingBean settingBean, SearchSourceEnum source, string songId, string link)
     {
+        if (!IsEnabled(settingBean)) return;
         if (string.IsNullOrWhiteSpace(link))
         {
             return;
@@ -235,6 +249,62 @@ public static class LocalSongCacheService
         }
 
         return deleted;
+    }
+
+    /// <summary>How many cached song files the cache folder holds and their size; empty when it does not exist.</summary>
+    public static SearchCacheUsage GetUsage(SettingBean settingBean)
+    {
+        var usage = new SearchCacheUsage();
+        foreach (var file in CacheFiles(settingBean))
+        {
+            usage = new SearchCacheUsage(usage.Files + 1, usage.Bytes + file.Length);
+        }
+
+        return usage;
+    }
+
+    /// <summary>
+    /// Deletes every cached song, whatever the setting, and returns what was deleted. Only files named like cache
+    /// entries are touched, since the folder may be one the user picked and shares with other files.
+    /// </summary>
+    public static SearchCacheUsage Clear(SettingBean settingBean)
+    {
+        var deleted = new SearchCacheUsage();
+        foreach (var file in CacheFiles(settingBean))
+        {
+            try
+            {
+                var length = file.Length;
+                file.Delete();
+                deleted = new SearchCacheUsage(deleted.Files + 1, deleted.Bytes + length);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, "Delete local song cache failed: {Path}", file.FullName);
+            }
+        }
+
+        return deleted;
+    }
+
+    private static List<FileInfo> CacheFiles(SettingBean settingBean)
+    {
+        try
+        {
+            EnsureConfigDefaults(settingBean);
+            var folder = new DirectoryInfo(settingBean.Config.SearchCacheFolderPath);
+            if (!folder.Exists) return [];
+            var prefixes = Enum.GetNames<SearchSourceEnum>().Concat(LegacySourceNames.Values.SelectMany(x => x))
+                .Select(name => name + "_").ToList();
+            return folder.EnumerateFiles("*.json")
+                .Where(file => prefixes.Any(prefix => file.Name.StartsWith(prefix, StringComparison.Ordinal)))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "List local song cache failed");
+            return [];
+        }
     }
 
     /// <summary>

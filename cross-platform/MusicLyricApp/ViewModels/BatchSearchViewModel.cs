@@ -311,6 +311,18 @@ public partial class BatchSearchViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Empties the list without touching the cache; used once the whole search cache has been cleared.</summary>
+    public void RemoveAll()
+    {
+        InOneRefresh(() =>
+        {
+            _saveMap.Clear();
+            _songLinkMap.Clear();
+            Items.Clear();
+        });
+        RefreshStats();
+    }
+
     /// <summary>Deletes the ticked songs from the list and from the local cache, after the user confirms.</summary>
     [RelayCommand]
     private async Task ExecuteDeleteSelectedAsync()

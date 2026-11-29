@@ -34,7 +34,7 @@
 
 侧边栏的「本地搜索」页（快捷键 ⌘4 / Ctrl+4）用于为本地音乐文件匹配并保存歌词：
 
-1. 选择音乐目录，按需包含子目录，点击「开始扫描」。支持 MP3、FLAC、M4A、OGG、WAV；优先读取歌名、歌手、专辑和时长标签，缺失标签时从 `歌手 - 歌名` 等文件名补充信息。不会修改音频文件，也不跟随符号链接。
+1. 选择音乐目录，按需包含子目录，点击「开始扫描」。支持 MP3、FLAC、M4A、OGG、WAV、WMA、APE、DSF、DFF；优先读取歌名、歌手、专辑和时长标签，缺失标签时从 `歌手 - 歌名` 等文件名补充信息。不会修改音频文件，也不跟随符号链接。
 2. 勾选文件并点击「匹配所选」。可指定优先平台；勾选「必要时尝试其他平台」后，按 `MusicSources` 的顺序依次尝试其余平台，某个平台超时只记一条警告。扫描固定按单曲查询，不受主搜索页的歌单／专辑模式影响。「文件名是歌曲 ID」为显式兼容模式，仅在指定平台按歌曲 ID 查询。
 3. 歌名、歌手以及时长／专辑足够吻合且候选差距明显时，标记为待保存；其余候选需手动选择并确认。点击文件行可修改搜索关键词、重新搜索、预览歌词或打开歌曲页面。Live、伴奏等版本信息参与比较。
 4. 点击「保存已确认歌词」。默认在音乐旁边生成同名 `.lrc`／`.srt`，也可指定输出目录并保留相对目录层级。格式、编码、翻译、逐字歌词和独立输出规则沿用设置页的当前设置（每次扫描、匹配或保存开始时读取）；独立歌词使用 `文件名-0.lrc` 等后缀。
@@ -81,7 +81,7 @@ dotnet test MusicLyricApp.sln --no-build --filter 'FullyQualifiedName!~LiveServi
 ./app.sh all                    # 编译、打包并启动当前平台发布版
 ```
 
-版本统一通过 MSBuild 读取 `MusicLyricApp/MusicLyricApp.csproj` 的 `<Version>`，不需要传版本参数，也不使用 `APP_VERSION` 环境变量。当前配置为 `8.0.0`（界面显示 v8.0）。可以使用 `bash app.sh ...` 或 `sh app.sh ...`，后者会在需要时自动切换到 Bash。
+版本统一通过 MSBuild 读取 `MusicLyricApp/MusicLyricApp.csproj` 的 `<Version>`，不需要传版本参数，也不使用 `APP_VERSION` 环境变量。当前配置为 `8.1.0`（界面显示 v8.1）。可以使用 `bash app.sh ...` 或 `sh app.sh ...`，后者会在需要时自动切换到 Bash。
 
 原始发布文件放在 `publish/<版本>/<RID>/`，并在 `publish/` 下生成归档：Windows 使用 `.zip`，Linux 使用 `.tar.gz`。macOS 额外生成 `publish/MusicLyricApp-<版本>-<RID>.app`，最终 `.tar.gz` 中包含完整 `.app`，可解压后放入“应用程序”目录；`./app.sh run-package` 从该应用包启动。
 
@@ -123,11 +123,11 @@ sh app.sh dist
 该命令通过版本、参数和运行环境检查后，会先删除并重建整个 `publish/` 目录（包含所有旧版本产物），再自动使用项目版本依次发布 Windows x86/x64、Linux x64、macOS x64/arm64 共五个包，不会启动应用；macOS 包额外完成 `.app` 封装、签名及解压后验签。完整分发命令必须在 Mac 上运行，以完成 macOS 签名。当前项目版本对应以下可上传文件：
 
 ```text
-publish/MusicLyricApp-8.0.0-win-x86.zip
-publish/MusicLyricApp-8.0.0-win-x64.zip
-publish/MusicLyricApp-8.0.0-linux-x64.tar.gz
-publish/MusicLyricApp-8.0.0-osx-x64.tar.gz
-publish/MusicLyricApp-8.0.0-osx-arm64.tar.gz
+publish/MusicLyricApp-8.1.0-win-x86.zip
+publish/MusicLyricApp-8.1.0-win-x64.zip
+publish/MusicLyricApp-8.1.0-linux-x64.tar.gz
+publish/MusicLyricApp-8.1.0-osx-x64.tar.gz
+publish/MusicLyricApp-8.1.0-osx-arm64.tar.gz
 ```
 
 只打当前平台包使用 `sh app.sh package`；只打指定平台包使用 `sh app.sh package osx-arm64` 或 `sh app.sh package osx-x64`；验证当前平台发布版使用 `sh app.sh run-package`。

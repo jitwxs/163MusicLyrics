@@ -1,5 +1,6 @@
 using System.Text;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -66,17 +67,17 @@ public class LocalMusicScanRegressionTests
     {
         using var ws = new TestWorkspace();
         var nested = Directory.CreateDirectory(Path.Combine(ws.Root, "nested")).FullName;
-        foreach (var name in new[] { "a.MP3", "b.flac", "c.m4a", "d.ogg", "e.wav", "ignore.txt", "ignore.lrc" })
+        foreach (var name in new[] { "a.MP3", "b.flac", "c.m4a", "d.ogg", "e.wav", "f.wma", "g.ape", "h.dsf", "i.dff", "ignore.txt", "ignore.lrc" })
             File.WriteAllText(Path.Combine(ws.Root, name), "fixture");
         File.WriteAllText(Path.Combine(nested, "broken.mp3"), "broken");
         var scanner = new LocalAudioScanner(new Reader(p => Path.GetFileName(p) == "broken.mp3" ? throw new IOException("broken tags") : Audio(p)));
         var files = new List<LocalAudioFile>();
         var issues = new List<string>();
         scanner.Scan(ws.Root, false, new InlineProgress<LocalAudioFile>(files.Add), new InlineProgress<string>(issues.Add), Token);
-        Assert.Equal(5, files.Count);
+        Assert.Equal(9, files.Count);
         files.Clear();
         scanner.Scan(ws.Root, true, new InlineProgress<LocalAudioFile>(files.Add), new InlineProgress<string>(issues.Add), Token);
-        Assert.Equal(6, files.Count);
+        Assert.Equal(10, files.Count);
         Assert.Equal("broken tags", Assert.Single(files, x => x.Error != null).Error);
         Assert.Empty(issues);
         scanner.Scan(Path.Combine(ws.Root, "missing"), true, new InlineProgress<LocalAudioFile>(files.Add), new InlineProgress<string>(issues.Add), Token);
@@ -317,6 +318,87 @@ public class LocalMusicScanRegressionTests
         row.Keyword = "corrected title";
         Assert.Null(row.Candidate);
         Assert.Empty(row.Candidates);
+    }
+
+    /// <summary>Issue #351: a confirmed match went back to "needs review" as soon as another file was selected.</summary>
+    [AvaloniaFact]
+    public void ConfirmedMatchSurvivesSelectingAnotherFile()
+    {
+        using var ws = new TestWorkspace();
+        using var vm = new LocalMusicScanViewModel(ws.Settings, _ => new Mock<IMusicApi>().Object);
+        LocalScanItemViewModel Row(string name, params string[] ids)
+        {
+            var row = new LocalScanItemViewModel(Audio(Path.Combine(ws.Root, name)));
+            foreach (var id in ids)
+                row.Candidates.Add(new LocalSongCandidate(SearchSourceEnum.NET_EASE_MUSIC, id, "园游会", "周杰伦", "七里香", 255000, 60, false));
+            row.State = LocalScanState.Review;
+            vm.Items.Add(row);
+            return row;
+        }
+        var first = Row("a.flac", "1", "2");
+        var second = Row("b.flac", "3", "4");
+        var view = new LocalMusicScanView();
+        var window = TestWorkspace.Host(view, vm);
+        try
+        {
+            window.Show();
+            vm.SelectedItem = first;
+            Dispatcher.UIThread.RunJobs();
+            var picker = view.FindControl<TKCode.Arc.Select>("CandidatePicker")!;
+            picker.SelectedItem = first.Candidates[1];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(first.Candidates[1], first.Candidate);
+            vm.ConfirmCandidateCommand.Execute(null);
+            Assert.Equal(LocalScanState.Ready, first.State);
+
+            foreach (var target in new[] { second, first, second, null, first })
+            {
+                vm.SelectedItem = target;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(LocalScanState.Ready, first.State);
+                Assert.Same(first.Candidates[1], first.Candidate);
+                Assert.Null(second.Candidate);
+                Assert.Equal(LocalScanState.Review, second.State);
+                Assert.Same(target?.Candidate, picker.SelectedItem);
+            }
+
+            // Clicking the rows, as the reporter did.
+            var list = view.FindControl<ListBox>("LocalFileList")!;
+            void Click(LocalScanItemViewModel row)
+            {
+                var container = list.ContainerFromItem(row)!;
+                var point = Avalonia.VisualExtensions.TranslatePoint(container, new Avalonia.Point(container.Bounds.Width - 20, 10), window)!.Value;
+                window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+                window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            foreach (var row in new[] { second, first, second, first })
+            {
+                Click(row);
+                Assert.Same(row, vm.SelectedItem);
+                Assert.Equal(LocalScanState.Ready, first.State);
+                Assert.Same(row.Candidate, picker.SelectedItem);
+            }
+
+            // Picking for the second file still works and leaves the first one alone.
+            vm.SelectedItem = second;
+            Dispatcher.UIThread.RunJobs();
+            picker.SelectedItem = second.Candidates[0];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(second.Candidates[0], second.Candidate);
+            Assert.Same(first.Candidates[1], first.Candidate);
+            Assert.Equal(LocalScanState.Ready, first.State);
+
+            // With both files matched, each shows its own match again when selected; the list swap used to clear it.
+            foreach (var row in new[] { first, second, first })
+            {
+                Click(row);
+                Assert.Same(row.Candidate, picker.SelectedItem);
+            }
+            Assert.Same(first.Candidates[1], first.Candidate);
+            Assert.Same(second.Candidates[0], second.Candidate);
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]
@@ -603,6 +685,88 @@ public class LocalMusicScanRegressionTests
         Assert.Equal(LocalScanState.Saved, Assert.Single(vm.Items).State);
         Assert.True(File.Exists(Path.Combine(ws.Root, "local.srt")));
         Assert.Equal(OutputFormatEnum.SRT, ws.Settings.Param.OutputFileFormat);
+    }
+
+    [Theory]
+    [InlineData("周杰伦 - 晴天.mp3")]
+    [InlineData("周杰伦 - 晴天.wma")]
+    [InlineData("周杰伦 - 晴天.ape")]
+    [InlineData("周杰伦 - 晴天.dsf")]
+    [InlineData("周杰伦 - 晴天.dff")]
+    public void CorruptAudioOfEverySupportedFormatIsReportedAsRowError(string name)
+    {
+        using var ws = new TestWorkspace();
+        File.WriteAllText(Path.Combine(ws.Root, name), "not a real audio file");
+        var files = new List<LocalAudioFile>();
+        new LocalAudioScanner().Scan(ws.Root, false, new InlineProgress<LocalAudioFile>(files.Add),
+            new InlineProgress<string>(_ => { }), Token);
+        Assert.False(string.IsNullOrWhiteSpace(Assert.Single(files).Error));
+    }
+
+    [Theory]
+    [InlineData((byte)2)]
+    [InlineData((byte)3)]
+    [InlineData((byte)4)]
+    public void DffReadsId3ChunkAfterAudioDataAndDurationFromProperties(byte id3Version)
+    {
+        using var ws = new TestWorkspace();
+        var path = Path.Combine(ws.Root, "wrong - name.dff");
+        var tag = new TagLib.Id3v2.Tag { Version = id3Version, Title = "园游会", Performers = ["周杰伦", "Jay"], Album = "七里香" };
+        // 5 s of stereo DSD64: far beyond the start of the file, where real writers never put the tag.
+        WriteDff(path, dsdBytes: 2822400 * 2 / 8 * 5, id3: tag.Render().Data);
+        var audio = new AudioMetadataReader().Read(path);
+        Assert.Null(audio.Error);
+        Assert.Equal(("园游会", "周杰伦 / Jay", "七里香", 5000L), (audio.Title, audio.Artist, audio.Album, audio.Duration));
+    }
+
+    [Fact]
+    public void DffWithoutOrWithBrokenId3FallsBackToFilenameButKeepsDuration()
+    {
+        using var ws = new TestWorkspace();
+        var plain = Path.Combine(ws.Root, "周杰伦 - 晴天.dff");
+        WriteDff(plain, dsdBytes: 2822400 * 2 / 8 * 3, id3: null);
+        var broken = Path.Combine(ws.Root, "周杰伦 - 稻香.dff");
+        WriteDff(broken, dsdBytes: 2822400 * 2 / 8 * 3, id3: "ID3garbage"u8.ToArray());
+        foreach (var (path, title) in new[] { (plain, "晴天"), (broken, "稻香") })
+        {
+            var audio = new AudioMetadataReader().Read(path);
+            Assert.Null(audio.Error);
+            Assert.Equal((title, "周杰伦", "", 3000L), (audio.Title, audio.Artist, audio.Album, audio.Duration));
+        }
+    }
+
+    private static void WriteDff(string path, long dsdBytes, byte[]? id3)
+    {
+        static void Chunk(BinaryWriter w, string id, byte[] data)
+        {
+            w.Write(Encoding.ASCII.GetBytes(id));
+            w.Write(System.Buffers.Binary.BinaryPrimitives.ReverseEndianness((long)data.Length));
+            w.Write(data);
+            if (data.Length % 2 == 1) w.Write((byte)0);
+        }
+        static byte[] Be(long value, int bytes) => Enumerable.Range(0, bytes).Select(i => (byte)(value >> (8 * (bytes - 1 - i)))).ToArray();
+        var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, Encoding.ASCII, true))
+        {
+            w.Write("DSD "u8);
+            Chunk(w, "FVER", [1, 5, 0, 0]);
+            var prop = new MemoryStream();
+            using (var p = new BinaryWriter(prop, Encoding.ASCII, true))
+            {
+                p.Write("SND "u8);
+                Chunk(p, "FS  ", Be(2822400, 4));
+                Chunk(p, "CHNL", [.. Be(2, 2), .. "SLFTSRGT"u8]);
+                Chunk(p, "CMPR", [.. "DSD "u8, 14, .. "not compressed"u8]);
+            }
+            Chunk(w, "PROP", prop.ToArray());
+            Chunk(w, "DSD ", new byte[dsdBytes]);
+            if (id3 != null) Chunk(w, "ID3 ", id3);
+        }
+        using var file = File.Create(path);
+        file.Write("FRM8"u8);
+        file.Write(Be(body.Length, 8));
+        body.Position = 0;
+        body.CopyTo(file);
     }
 
     private static void WriteWave(string path)
